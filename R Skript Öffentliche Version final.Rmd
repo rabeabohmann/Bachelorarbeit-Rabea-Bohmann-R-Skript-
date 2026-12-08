@@ -1,0 +1,1790 @@
+---
+title: "Bachelorarbeit"
+author: "Rabea Bohmann"
+output:
+  html_document:
+    df_print: paged
+---
+Anmerkung: In dieser Version wurden aus datenschutzrechtlichen Gründen Matrikelnummern, die zu Beginn des Skripts explizit untersucht und entfernt werden, anonymisiert. 
+
+
+
+
+
+**1. Pakete installieren und laden**
+```{r}
+library(apaTables) #APA-konforme Tabellen
+library(boot) #Bootstrapping
+library(dplyr) #Datenaufbereitung
+library(flextable) #*Formatierung von Tabellen
+library(gdtools) #*
+library(ggplot2) #Datenvisualisierung
+library(graphics) #Grafische Darstellungen
+library(haven) #Import und Export von Datensätzen
+library(interactions)#Visualisierung und Analyse von Interaktionen
+library(MASS) #Robuste Regression
+library(modelsummary) #Zusammenfassung statistischer Modelle und Kennwerte
+library(officer) #Erstellung und Bearbeitung von Word-Dokumenten
+library(parameters) #Modellparameter
+library(patchwork) #Zusammenfügen von Grafiken
+library(performance) #Modellparameter
+library(psych) #Deskriptive Statistiken
+library(pwr) #Poweranalyse
+library(see) #Visualisierung der Ergebnisse
+library(stats) #grundlegende startistische Funktionen
+library(tidyverse) #Datenaufbereitung und -analyse
+
+
+
+citation("stats") #Funktion zur Ausgabe der Zitationen für das Literaturverzeichnis
+```
+
+
+
+
+
+*2. Berechnung der SESOI*
+```{r}
+#Für die Haupteffekt von Grit, Neurotizismus, Studienzufriedenheit, Stress
+#Annahme: Relevante Veränderung in der Note: 0.2 Notenpunkte 
+#Literatur zeigt Bachelor Durchschnittsnoten im Bereich von SD = 0.61 bis 0.77 => 0.69
+# Umrechnung in Cohen's d d = (M1− M2)/ SD
+0.2/0.69
+#Cohen's d ≈ 0.29 => kleiner bis mittlerer kleiner Effekt 
+#Umrechnung von Cohen's d zu f^2
+#(1) Zuerst r berechnen mit r = d/√(d^2+4)
+0.29/sqrt(0.29^2+4)
+#≈0.14
+#(2) Dann R^2 berechnen indem r^2 = R^2
+0.14^2
+#≈0.02 
+#entspricht 2% erklärter Varianz 
+#(3) Dann f^2 durch R^2 berechnen mit Formel: f^2 = R^2/(1-R^2)
+0.02/(1-0.02)
+
+
+
+#Berechnung der SESOI für Haupteffekt von BaPsy Prozentrang 
+#Annahme: Relevante Veränderung in der Note: 0.4 Notenpunkte 
+#Umrechnung in Cohen's d
+0.4/0.69
+#(1) 
+0.58/sqrt(0.58^2+4)
+#(2) 
+0.29^2
+#(3) 
+0.08/(1-0.08)
+
+
+#Berechnung der SESOI für die Moderationen durch Grit, Neurotizismus, Studienzufriedenheit und Stresserleben auf den Zusammenhang von BaPsy Prozentrang und Bachelor-Durchschnittsnote
+#Da Moderationseffekte typischerweise kleiner => Unterschied von 0.1 Notenpunkten 
+0.1/0.69
+#(1)
+0.1449275/sqrt(0.1449275^2+4)
+#(2)
+0.07^2 
+#(3)
+0.0049/(1-0.0049) 
+```
+
+
+
+
+
+**3. Datensatz laden**
+```{r}
+#Datensatz aus Unipark in R einlesen
+library(haven)
+data_ba <- read_sav("C:/Users/rabea/Downloads/data_project_1103006_2026_10_21.sav", encoding = "latin1")
+```
+
+
+**3.1 Weitere Datensätze importieren und umbenennen**
+```{r}
+#"Bachelor 3.5. FS WS 2025-26 o.N. (2)" importieren über import from excel
+data_2023 <- Bachelor_3_5_FS_WS_2025_26_o_N_2_1 #enthält das Excel Sheet von Kohorte 23/24
+data_2024 <- Bachelor_3_5_FS_WS_2025_26_o_N_2_2 #enthält das Excel Sheet von Kohorte 24/25
+data_2025_noten <- Bachelor_3_5_FS_WS_2025_26_o_N_2_ #enthält das Excel Sheet von Kohorte 25/26
+
+#Den Datensatz importieren, der Abiturnote und Prozentrang aus 2024/25 enthält (= WiSe2425)
+
+#Den Datensatz importieren und umbenennen, der Abiturnote und Prozentrang der Kohorte 25/26 enthält 
+WiSe2526 <- WiSe_2526
+```
+
+
+
+
+
+**4. Groben Überblick verschaffen**
+
+
+*4.1 Datentyp*
+```{r}
+#In welchem Datentyp liegen die Variablen vor?
+class(data_ba$v_175) #nur hier als character
+class(data_2023$MATRIKEL)
+class(data_2024$MATRIKEL)
+class(data_2025_noten$MATRIKEL)
+class(WiSe2425$Matrikelnr.)
+class(WiSe2526$Matrikelnr.)
+
+#umwandeln in character 
+data_2023 <- data_2023 %>%
+  dplyr::mutate(MATRIKEL = as.character(MATRIKEL))
+data_2024 <- data_2024 %>%
+  dplyr::mutate(MATRIKEL = as.character(MATRIKEL))
+data_2025_noten <- data_2025_noten %>%
+  dplyr::mutate(MATRIKEL = as.character(MATRIKEL))
+WiSe2425 <- WiSe2425 %>%
+  dplyr::mutate(Matrikelnr. = as.character(Matrikelnr.))
+WiSe2526 <- WiSe2526 %>%
+  dplyr::mutate(Matrikelnr. = as.character(Matrikelnr.))
+```
+
+
+*4.2 Semester*
+```{r}
+#Aus welchem Semester (= v_176) kommen die Leute in der Befragung?
+table(data_ba$v_176)
+#Die Personen anschauen, die angegeben haben, aus einem höheren als dem 6.Semester (= Wert 4) zu kommen 
+data_ba %>%
+  dplyr::filter(v_176 > 4)
+#davon drei personen, die erst im Oktober teilgenommen haben => könnte sein, dass die noch zur Kohorte 23/24 gehören 
+#Überprüfen, ob sie in data_2023 vorkommen
+#Person 1
+"x" %in% as.character(data_2023$MATRIKEL)
+#Person 2
+"y" %in% as.character(data_2023$MATRIKEL)
+#Person 3
+"z" %in% as.character(data_2023$MATRIKEL) #Person kommt in 2023 vor 
+#nur Person "z" soll behalten werden 
+data_ba <- data_ba %>%
+  dplyr::filter(v_176 != 5 | v_175 == "z")
+#=> behält alle Personen, die nicht 5 angeklickt oder die Matrikelnummer z haben
+```
+
+
+*4.3 Überschneidungen, etc.*
+```{r}
+#Übereinstimmungen zwischen data_ba und den Kohorten aus Herrn Pospechills Datensätzen
+sum(data_ba$v_175 %in% data_2023$MATRIKEL) 
+sum(data_ba$v_175 %in% data_2024$MATRIKEL) 
+sum(data_ba$v_175 %in% data_2025_noten$MATRIKEL) 
+#wie viele personen haben eine Matrikelnummer, die in mindestens einem der drei Datensätze vorkommt?
+sum(data_ba$v_175 %in% c(data_2023$MATRIKEL, data_2024$MATRIKEL, data_2025_noten$MATRIKEL))
+#wenn wir 143 obs. haben und 133 in mindestens einem Datensatz vorkommen, dann muessen manche doppelt vorkommen
+#kommen teilweise doppelt vor wegen erneuter bewerbung 
+
+#Übereinstimmungen
+#2023 und 2024
+length(intersect(data_2023$MATRIKEL, data_2024$MATRIKEL))
+#2023 und 2025
+length(intersect(data_2023$MATRIKEL, data_2025_noten$MATRIKEL)) 
+#2024 und 2025
+length(intersect(data_2024$MATRIKEL, data_2025_noten$MATRIKEL)) 
+
+#aber wie viele kommen davon auch in data_ba vor?
+length(intersect(intersect(data_ba$v_175, data_2023$MATRIKEL),data_2024$MATRIKEL)) 
+length(intersect(intersect(data_ba$v_175, data_2023$MATRIKEL),data_2025_noten$MATRIKEL)) 
+
+#Personen entfernen die mehrfach vorkommen 
+data_2023 <- data_2023 %>%
+  dplyr::filter(!MATRIKEL %in% c(data_2024$MATRIKEL, data_2025_noten$MATRIKEL))
+
+#Überschneidungen nochmal anschauen
+sum(data_ba$v_175 %in% data_2023$MATRIKEL)
+sum(data_ba$v_175 %in% data_2024$MATRIKEL)
+sum(data_ba$v_175 %in% data_2025_noten$MATRIKEL)
+
+
+
+#gibt es irgendwo doppelte matrikelnummern? 
+sum(duplicated(data_2023$MATRIKEL))
+sum(duplicated(data_2024$MATRIKEL))
+sum(duplicated(data_2025_noten$MATRIKEL))#=> ja, eine Person kommt doppelt vor, welche ist das?
+data_2025_noten %>% 
+  count(MATRIKEL) %>%
+  filter(n>1)
+#kommt die Person auch in data_ba vor?
+"a" %in% as.character(data_ba$v_175)
+#ja, wie oft kommt sie darin vor?
+sum(as.character(data_ba$v_175) == "a", na.rm = TRUE)
+#nur einmal also kein problem
+#ich schaue mir genauer an ob ich beide zeilen behalten kann oder eine rauswerfen soll
+data_2025_noten %>%
+  dplyr::filter(as.character(MATRIKEL) == "a")
+#widersprüchliche Daten bzgl. der Creditpoints und der Noten => Person enfernen 
+data_2025_noten <- data_2025_noten %>%
+  dplyr::filter(as.character(MATRIKEL) != "a")
+
+
+sum(duplicated(data_ba$v_175)) 
+#Wer kommt doppelt vor?
+data_ba %>%
+  count(v_175) %>%
+  filter(n > 1)
+#ich schaue mir an wie vollständig die Teilnahmen sind
+data_ba %>%
+  dplyr::filter(v_175 == "b")
+data_ba %>%
+  dplyr::filter(v_175 == "c")
+data_ba %>%
+  dplyr::filter(v_175 == "d")
+data_ba %>%
+  dplyr::filter(v_175 == "e")
+data_ba %>%
+  dplyr::filter(v_175 == "f")
+data_ba %>%
+  dplyr::filter(v_175 == "g")
+data_ba %>%
+  dplyr::filter(v_175 == "h")
+data_ba %>%
+  dplyr::filter(v_175 == "i")
+
+#erste Teilnahme behalten
+data_ba <- data_ba %>%
+  dplyr::distinct(v_175, .keep_all = TRUE)
+
+
+
+#Übereinstimmungen zwischen data_ba und Herr Hormanns Datensätzen
+sum(data_ba$v_175 %in% WiSe2425$Matrikelnr.)
+sum(data_ba$v_175 %in% WiSe2526$Matrikelnr.)
+sum(data_ba$v_175 %in% data_2024$MATRIKEL)
+sum(data_ba$v_175 %in% data_2025_noten$MATRIKEL)
+
+
+
+#Übereinstimmungen zwischen data_ba, Herr Pospechills Datensätzen und Herr Hormanns Datensätzen => es sollten keine sein, da unterschiedliche Kohorten
+length(intersect(intersect(WiSe2425$Matrikelnr., data_2023$MATRIKEL), data_ba))
+length(intersect(intersect(WiSe2526$Matrikelnr., data_2023$MATRIKEL),data_ba)) 
+length(intersect(intersect(WiSe2526$Matrikelnr., data_2024$MATRIKEL), data_ba))
+```
+
+
+
+
+
+**5. (Teil-)Datensätze erstellen und verknüpfen**
+
+
+*5.1 Relevante Variablen aus den Excel Tabellen*
+```{r}
+#Relevante Variablen aus Kohorte 23 und auswählen und jeweils in einem Datensatz speichern
+data_2023_relevant <- data_2023 %>%
+  dplyr::select(MATRIKEL, ABINOTE, `PR-BAPSY`, NOTE_DEZ, SEMESTER,GESCHLECHT, ZULASS, NOTE_POS, GEB_DAT, CP)
+data_2024_relevant <- data_2024 %>%
+  dplyr::select(MATRIKEL, NOTE_DEZ, SEMESTER,GESCHLECHT, ZULASS, NOTE_POS, GEB_DAT, CP)
+
+
+
+#Nachträglich die Abiturnoten (kritwert_2_wert) und Prozentränge (kritwert_1_wert) anhand der Matrikelnummern anfügen aus WiSe2425
+
+#überprüfen, ob Matrikelnummern mehrfach vorkommen
+WiSe2425 %>%
+  dplyr::count(Matrikelnr.) %>%
+  dplyr::filter(n > 1) %>%
+  dplyr::arrange(desc(n))
+
+#Matrikelnummern kommen dreifach vor => schaue ich mir genauer an
+WiSe2425 %>%
+  dplyr::filter(Matrikelnr. == "j") %>%
+  dplyr::select(Matrikelnr., kritwert_2_wert,kritwert_1_wert,schluessel,status,statusursache,statusbegruendung)
+#Problem liegt darin, dass die in mehreren Sheets vorkommen, die ich zusammengeführt habe
+
+#Ich möchte bei mehreren Matrikelnummern immer das Sheet mit dem schluessel ZETEST behalten, da die Daten dort korrekt aufgeführt sind 
+WiSe2425_eindeutig <- WiSe2425 %>%
+  dplyr::group_by(Matrikelnr.) %>% #gruppiert nach Matrikelnummern
+  dplyr::filter(dplyr::n() == 1 | schluessel == "ZETEST") %>% #n() ==1 => wenn eine Zeile nur 1 Mal vorkommt, dann bleibt diese
+  dplyr::ungroup() #ODER schluessel = ... => wenn zeile mehrfach vorkommt dann bleibt nur ZETEST erhalten
+
+#überprüfen
+nrow(WiSe2425_eindeutig)
+WiSe2425_eindeutig %>%
+  dplyr::count(Matrikelnr.) %>%
+  dplyr::filter(n > 1)
+
+#Join 
+data_2024_relevant <- data_2024_relevant %>%
+  dplyr::left_join(WiSe2425_eindeutig %>%
+      dplyr::select(Matrikelnr., kritwert_2_wert, kritwert_1_wert, status, statusursache, statusbegruendung),by = c("MATRIKEL" = "Matrikelnr."))
+nrow(data_2024_relevant)
+#data_2024_relevant enthält jetzt alle angenommenen Bewerber*innen von 2024/25 mit allen relevanten Variablen 
+#der Datensatz muss nur noch mit den Daten der Befragung zusammengeführt werden (s. nächster Chunk)
+
+
+
+#Kohorte25/26
+
+#Zunächst relevante Daten aus data_2025_noten behalten
+data_2025_relevant <- data_2025_noten %>% 
+  dplyr::select(MATRIKEL, SEMESTER, CP_26, NOTE_POS_26)
+
+#Dann Daten von Herr Hormann (WiSe25/26) mit data_2025_relevant zusammenführen 
+#Dazu überprüfen, ob die Matrikelnummern wieder doppelt vorkommen
+WiSe2526 %>%
+  dplyr::count(Matrikelnr.) %>%
+  dplyr::filter(n > 1) %>%
+  dplyr::arrange(desc(n))
+
+#wieder die Werte behalten, die bei ZETEST stehen
+WiSe2526_eindeutig <- WiSe2526 %>%
+  dplyr::group_by(Matrikelnr.) %>% 
+  dplyr::filter(dplyr::n() == 1 | schluessel == "ZETEST") %>% 
+  dplyr::ungroup()
+
+#Join
+data_2025_relevant <- data_2025_relevant %>%
+  dplyr::left_join(WiSe2526_eindeutig %>%
+      dplyr::select(Matrikelnr., kritwert_2_wert, kritwert_1_wert, schluessel, status, statusursache, statusbegruendung),by = c("MATRIKEL" = "Matrikelnr."))
+nrow(data_2025_relevant)
+```
+
+
+*5.2 Datensätze mit Fragebogendaten verbinden*
+```{r}
+#2023er, 24er und 25er Datensatz mit Daten aus dem Fragebogen (data_ba) verbinden 
+#2023
+data_gesamt_2023 <- data_ba %>%
+  dplyr::inner_join(data_2023_relevant,by = c("v_175" = "MATRIKEL")) 
+#inner_join behält nur die Personen, die in beiden Datensätzen vorkommen
+
+#2024
+data_gesamt_2024 <- data_ba %>%
+  dplyr::inner_join(data_2024_relevant, by = c("v_175" = "MATRIKEL"))
+
+#2025
+data_gesamt_2025 <- data_ba %>%
+  dplyr::inner_join(data_2025_relevant,by = c("v_175" = "MATRIKEL"))
+
+
+
+#11 Personen wurden nicht übernommen => überprüfen
+#Personen aus data_ba die in keinem der anderen Datensätze vorkommen
+setdiff(data_ba$v_175,c(data_gesamt_2023$v_175,data_gesamt_2024$v_175,data_gesamt_2025$v_175))
+#  "Testtext"  "#k"  "l"   "m"   "n"    "o"   "p"      "q" "r"   "s"   "t"  
+
+#wenn ich jetzt bei der einen den # wegmache, kommt die Person dann vor?
+data_gesamt_2023 %>%
+  dplyr::filter(v_175 %in% c("#k"))
+data_gesamt_2024 %>%
+  dplyr::filter(v_175 %in% c("#k"))
+data_gesamt_2025 %>%
+  dplyr::filter(v_175 %in% c("#k"))
+```
+
+
+*5.3 Variablen in den verschiedenen Datensätzen angleichen*
+```{r}
+#2025/26
+#kritwert_1_wert in PR-BAPSY umbennen und kritwert_2_wert in ABINOTE
+data_gesamt_2025 <- data_gesamt_2025 %>%
+  dplyr::rename(`PR-BAPSY` = kritwert_1_wert, ABINOTE = kritwert_2_wert)
+#Variable SEMESTER umändern
+data_gesamt_2025 <- data_gesamt_2025 %>%
+  dplyr::mutate(SEMESTER = dplyr::recode(SEMESTER, "20262" = 2025))
+#NOTE_POS_26 in Dezimalzahl umrechnen und NOTE_DEZ nenne, NOTE_POS_26 behalten
+data_gesamt_2025 <- data_gesamt_2025 %>%
+  dplyr::mutate(NOTE_DEZ = NOTE_POS_26 / 100)
+#Variable CP_26 soll zu CP werden
+data_gesamt_2025 <- data_gesamt_2025 %>%
+  rename(CP = CP_26)
+#NOTE_POS_26 soll auch zu NOTE_POS werden
+data_gesamt_2025 <- data_gesamt_2025 %>%
+  rename(NOTE_POS = NOTE_POS_26)
+
+
+
+#2024/25
+#kritwert_1_wert zu PR_BAPSY und kritwert_2_wert zu ABINOTE
+data_gesamt_2024 <- data_gesamt_2024 %>%
+  dplyr::rename(`PR-BAPSY` = kritwert_1_wert, ABINOTE = kritwert_2_wert)
+#Schaut man in den Datensatz hat Person mit Matrikelnummer u einen ungewöhnlichen Wert bei der Abinote => nachschauen
+#wurde über Zweitsudium zugelassen
+#Angaben zu Abinote und PR BAPsy werden entfernt, da nicht zuverlässig 
+data_gesamt_2024 <- data_gesamt_2024 %>%
+  dplyr::mutate(ABINOTE = dplyr::if_else(v_175 == "u", NA_character_, ABINOTE),`PR-BAPSY` = dplyr::if_else(v_175 == "u", NA_real_, `PR-BAPSY`))
+#if_else: Bedingung, wenn diese erfüllt ist, dann mache das (sprich: Matrikelnummer ist "u" dann mache zu NA), wenn nein (also andere Matrikelnummer) dann mache das andere (Abinote stehen lassen)
+#NA_character für Datentyp character
+#Prozentrang ist double, deshalb NA_real_
+
+
+
+#Abinote in numerischen Datentyp umwandeln
+class(data_gesamt_2023$ABINOTE)
+class(data_gesamt_2024$ABINOTE)
+class(data_gesamt_2025$ABINOTE)
+data_gesamt_2024 <- data_gesamt_2024 %>%
+  dplyr::mutate(ABINOTE = as.numeric(ABINOTE))
+data_gesamt_2025 <- data_gesamt_2025 %>%
+  dplyr::mutate(ABINOTE = as.numeric(ABINOTE))
+```
+
+
+
+
+
+*6. Simulation - Wer würde in den verschiedenen Verfahren ausgewählt werden?*
+```{r}
+#Dazu brauche ich data_2023, WiSe2425_eindeutig und WiSe25/26_eindeutig 
+#Variable kohorte ertsellen
+data_2324 <- data_2023 %>%
+  mutate(kohorte = "2023")
+data_2425 <- WiSe2425_eindeutig %>%
+  mutate(kohorte = "2024")
+data_2526 <- WiSe2526_eindeutig %>%
+  mutate(kohorte = "2025")
+#Datensätze zusammenführen
+bewerber_gesamt <- bind_rows(data_2324,data_2425,data_2526)
+
+#Angleichen der Spalten 
+bewerber_gesamt <- bewerber_gesamt %>%
+  mutate(PR_BAPSY = coalesce(`PR-BAPSY`, as.numeric(kritwert_1_wert)),ABINOTE = coalesce(ABINOTE, as.numeric(kritwert_2_wert)))
+#coalescence übernimmt jeweils den ersten nicht fehlenden Wert
+
+#Übrige Variablen entfernen
+bewerber_gesamt <- bewerber_gesamt %>%
+  dplyr::select(-kritwert_1_wert, -kritwert_2_wert)
+
+#Teilweise passen einige Werte beim Prozentrang nicht => anschauen und ggf. entfernen 
+sum(bewerber_gesamt$PR_BAPSY > 100, na.rm = TRUE)
+#sum () zählt, wie viele Werte über 100 sind
+bewerber_gesamt <- bewerber_gesamt %>%
+  dplyr::filter(is.na(PR_BAPSY) | PR_BAPSY <= 100)
+#Alle Fälle behalten, bei denen der PR fehlt oder dieser kleiner/gleich 100 ist => alle Fälle mit einem Wert über 100 werden entfernt
+
+
+
+#Simulation des Auswahlverfahrens pro Kohorte  
+#Anzahl der verfügbaren Studienplätze festlegen
+n_plaetze <- 120  
+
+#Vergleich einer Auswahl nur anhand von Abinoten mit tatsächlichem Auswahlverfahren (20% Abiturbestenquote, 20% Prozentrang, 60% Kombi)
+#Formel erstellen zur Berechnung der Kombinationspunktzahl (60%Abinote, 40% PR) für jede Person
+bewerber_gesamt <- bewerber_gesamt %>%
+  mutate(punkte_abitur = 50 - (ABINOTE * 10), #Abiturpunkte: 1,0 = 40 Punkte, bessere Note = >Punkte
+         punkte_abitur_norm = (punkte_abitur / 40) * 100, # Abiturpunkte auf eine Skala von 0 bis 100 normieren, damit man das mit BaPsy vergleichen kann
+         punkte_bapsy = PR_BAPSY, #BaPsy-Punkte entsprechen dem Prozentrang
+         punkte_kombi = (punkte_abitur_norm * 0.60) + # Gewichtete Gesamtpunktzahl
+                   (punkte_bapsy * 0.40))
+#Ich habe jetzt vier neue Variablen erstellt, um die Abiturnote und den Prozentrang in vergleichbare Punktwerte zu überführen und daraus eine gewichtete Kombinationspunktzahl zu berechnen. Diese werden für die Simulation des Auswahlverfahrens benötigt. 
+
+#Fälle anschauen
+bewerber_gesamt %>%
+  dplyr::select(kohorte,ABINOTE,punkte_abitur,PR_BAPSY,punkte_abitur_norm,punkte_kombi) %>%
+  head(20)
+#Personen mit fehlenden Werten bei den beiden Variablen entfernen 
+bewerber_gesamt <- bewerber_gesamt %>%
+  dplyr::filter(!is.na(ABINOTE),!is.na(PR_BAPSY))
+
+#Die Auswahlverfahren simulieren
+bewerber_simulation <- bewerber_gesamt %>%
+  group_by(kohorte) %>%
+  group_modify(~ {d <- .x #speichert den gerade übergebenen Teildatensatz unter dem Namen d => übersichtlicher; d ist also der Teildatensatz mit allen Bewerber*innen der jeweils gerade bearbeiteten Kohorte
+  n <- nrow(d) #nrow(d) zählt, wie viele Bewerber*innen die jeweilige Kohorte enthält
+  d$auswahl_quote <- FALSE #Szenario A: tatsächliches Quotenmodell
+  idx <- head(order(-d$PR_BAPSY), 24) # 1. 24 Plätze nach BaPsy
+  d$auswahl_quote[idx] <- TRUE #idx ist temporäre Hilfsvariable
+  rest <- which(!d$auswahl_quote) # 2. 24 Plätze nach Abiturnote
+  idx <- head(rest[order(d$ABINOTE[rest])], 24)
+  d$auswahl_quote[idx] <- TRUE
+  rest <- which(!d$auswahl_quote) # 3. 72 Plätze nach Kombi-Punktzahl
+  idx <- head(rest[order(-d$punkte_kombi[rest])], 72)
+  d$auswahl_quote[idx] <- TRUE
+    d$auswahl_nur_abitur <- FALSE # Szenario B: 120 Plätze ausschließlich nach Abiturnote
+    idx <- head(order(d$ABINOTE), 120)
+    d$auswahl_nur_abitur[idx] <- TRUE
+    d}) %>%
+  ungroup()
+
+#Erklärung des Codes: 
+#group_modify() führt den nachfolgenden Code für jede Gruppe einzeln aus; da ich vorher nach Kohorte gruppiert habe, wird die Simulation also für Kohorte 23,24 und 25 durchgeführt; .x enthält die Daten der aktuellen Kohorte;
+#.x ist eine Besonderheit der Funktion group_modify() und bezeichnet den Datensatz der jeweils gerade bearbeiteten Gruppe; temporäres Objekt, dass nur zusammen mit der Funktion funktioniert
+#d$auswahl_quote <- FALSE: man legt eine neue Variable an; alle Bewerber*innen bekommen zunächst false, also niemand wird ausgewählt; im weiteren Verlauf setze ich schrittweise Personen auf true
+
+#Erste Quote: 24 plätze nach BaPsy (20% von 120 plätzen)
+#order(-d$PR_BAPSY) sortiert die Bewerber*innen nach absteigendem BaPsy-Prozentrang; head(..., 24) nimmt die ersten 24 Personen; d$auswahl_quote[idx] <- TRUE markiert diese Personen als ausgewählt.
+
+#Zweite Quote: 24 Plätze nach Abinote
+#which(!d$auswahl_quote) sucht alle Personen, die bisher noch nicht ausgewählt wurden; order(d$ABINOTE[rest]) sortiert diese Personen nach ihrer Abiturnote; head(..., 24) nimmt die 24 besten Personen; werden ebenfalls mit TRUE markiert.
+
+#Dritte Quote: 72 Plätze für Kombi Auswahl
+#derselbe Code, nur nach Kombi Punktzahl sortiert und ausgewählt
+
+#Szenario B ist dann der Vergleich der Auswahl nur mit der Abiturnote
+#ähnlicher Code => neue Variable erstellen, alle personen werden erst auf FALSE gesetzt, dann werden die mit den besten Abinoten ausgewählt 
+#d gibt dann den Datensatz der jeweiligen Kohorte zurück
+
+#Am Ende habe ich zwei neue Variablen: auswahl_quote und auswahl_nur_abitur 
+#idx = Welche Personen sollen ausgewählt werden?
+#auswahl_quote = Wer wurde nach dem Quotenmodell ausgewählt?
+#auswahl_nur_abitur = Wer wurde nach Abiturnote ausgewählt?
+
+
+
+#Auswahlverfahren vergleichen
+vergleich_auswahl <- bewerber_simulation %>%
+  group_by(kohorte) %>%
+  summarise(n_quote = sum(auswahl_quote),n_abitur = sum(auswahl_nur_abitur),beide = sum(auswahl_quote & auswahl_nur_abitur),nur_quote = sum(auswahl_quote & !auswahl_nur_abitur),nur_abitur = sum(!auswahl_quote & auswahl_nur_abitur),ueberschneidung_prozent = round(beide / n_abitur * 100, 1))
+#n_quote = sum(auswahl_quote)/n_abitur = sum(auswahl_nur_abitur) => Wie viele Personen werden durch das Quotenverfahren vs. durch die Abiturnote ausgewählt?
+#beide = wie viele würden durch beide verfahren ausgewählt werden?
+#nur_quote/nur_abitur = wie viele Personen werden nur durch das Quotenverfahren/Abinotenverfahren ausgewählt?
+#ueberschneidung_prozent = round(beide / n_abitur * 100, 1) => berechnet wie viele personen die nach Abiturnote ausgewählt würden, auch im Quotenverfahren ausgewählt werden (gerundet auf eine Nachkommastelle)
+
+vergleich_auswahl
+
+#Welche Personen unterscheiden sich?
+unterschiedliche_auswahl_2 <- bewerber_simulation %>%
+  filter(auswahl_quote != auswahl_nur_abitur) %>% #Personen herausfiltern, bei denen sich die Auswahl unterscheidet
+  dplyr::select(kohorte,ABINOTE,PR_BAPSY,punkte_kombi,auswahl_quote,auswahl_nur_abitur)
+unterschiedliche_auswahl_2
+
+#Wie viel Prozent Überschneidung über die drei Kohorten gemittelt?
+34.2+36.7+41.7
+112.6/3
+
+#sehr geringe Überschneidung => anschauen
+bewerber_gesamt %>%
+  group_by(kohorte) %>%
+  arrange(ABINOTE, .by_group = TRUE) %>%
+  slice_head(n = 120) %>%
+  dplyr::select(kohorte, ABINOTE, PR_BAPSY)
+```
+
+
+*6.1 Alternative Berechnung der Simulation mit Ausschluss fehlender PR-Werte*
+```{r}
+#Wert 0 in N.A. umwandeln
+bewerber_gesamt <- bewerber_gesamt %>%
+  mutate(PR_BAPSY_NA = na_if(PR_BAPSY, 0))
+
+#Wie viele fehlende Werte und vie viele Personen?
+bewerber_gesamt %>%
+  group_by(kohorte) %>%
+  summarise(N = n(),fehlend_bapsy = sum(is.na(PR_BAPSY_NA)),vorhanden_bapsy = sum(!is.na(PR_BAPSY_NA)))
+#Prozentualer Anteil der fehlenden Werte
+(622/1562)*100
+(344/944)*100
+(289/815)*100
+
+#Personen mit fehlenden Werten bei den beiden Variablen entfernen 
+bewerber_gesamt <- bewerber_gesamt %>%
+  dplyr::filter(!is.na(ABINOTE),!is.na(PR_BAPSY_NA))
+
+bewerber_gesamt <- bewerber_gesamt %>%
+  mutate(punkte_abitur = 50 - (ABINOTE * 10),
+         punkte_abitur_norm = (punkte_abitur / 40) * 100, 
+         punkte_bapsy_na = PR_BAPSY_NA, 
+         punkte_kombi = (punkte_abitur_norm * 0.60) + 
+                   (punkte_bapsy_na * 0.40))
+
+#Die Auswahlverfahren simulieren
+bewerber_simulation <- bewerber_gesamt %>%
+  group_by(kohorte) %>%
+  group_modify(~ {d <- .x #speichert den gerade übergebenen Teildatensatz unter dem Namen d => übersichtlicher; d ist also der Teildatensatz mit allen Bewerber*innen der jeweils gerade bearbeiteten Kohorte
+  n <- nrow(d) #nrow(d) zählt, wie viele Bewerber*innen die jeweilige Kohorte enthält
+  d$auswahl_quote <- FALSE #Szenario A: tatsächliches Quotenmodell
+  idx <- head(order(-d$PR_BAPSY_NA), 24) # 1. 24 Plätze nach BaPsy
+  d$auswahl_quote[idx] <- TRUE #idx ist temporäre Hilfsvariable
+  rest <- which(!d$auswahl_quote) # 2. 24 Plätze nach Abiturnote
+  idx <- head(rest[order(d$ABINOTE[rest])], 24)
+  d$auswahl_quote[idx] <- TRUE
+  rest <- which(!d$auswahl_quote) # 3. 72 Plätze nach Kombi-Punktzahl
+  idx <- head(rest[order(-d$punkte_kombi[rest])], 72)
+  d$auswahl_quote[idx] <- TRUE
+    d$auswahl_nur_abitur <- FALSE # Szenario B: 120 Plätze ausschließlich nach Abiturnote
+    idx <- head(order(d$ABINOTE), 120)
+    d$auswahl_nur_abitur[idx] <- TRUE
+    d}) %>%
+  ungroup()
+
+#Auswahlverfahren vergleichen
+vergleich_auswahl_NA <- bewerber_simulation %>%
+  group_by(kohorte) %>%
+  summarise(n_quote = sum(auswahl_quote),n_abitur = sum(auswahl_nur_abitur),beide = sum(auswahl_quote & auswahl_nur_abitur),nur_quote = sum(auswahl_quote & !auswahl_nur_abitur),nur_abitur = sum(!auswahl_quote & auswahl_nur_abitur),ueberschneidung_prozent = round(beide / n_abitur * 100, 1))
+
+vergleich_auswahl_NA
+```
+
+
+
+
+
+*7. Alle Daten zusammenführen*
+```{r}
+#Daten der Personen aus Kohorte 23, 24 und 25, die zusätzlich am Fragebogen teilgenommen haben, zusammenführen
+data_gesamt <- dplyr::bind_rows(data_gesamt_2023, data_gesamt_2024, data_gesamt_2025)
+```
+
+
+
+
+
+**8. Pseudonymisierung**
+```{r}
+set.seed(12345) #legt Startwert für den Zufallsgenerator fest, damit die zufälligen Pseudonyme bei erneutem Ausführen reproduzierbar sind 
+pseudonym_tabelle <- data_gesamt %>%
+  dplyr::distinct(v_175) %>% #behält jede Matrikelnummer nur ein Mal
+  dplyr::mutate(pseudonym = sample(1000000:9999999,size = dplyr::n(),replace = FALSE)) #sample zieht zufällige 7-stellige Zahlen als Pseudonyme ; size = ... erzeugt genau so viele Pseudonyme wie Personen vorhanden sind, replace = FALSE damit keine Pseudonyme doppelt sind 
+                
+#pseudonym in Datensatz übernehmen 
+data_gesamt<- data_gesamt %>%
+  dplyr::left_join( pseudonym_tabelle, by = "v_175")
+#jede Person hat jetzt Pseudonym und Matrikelnummer
+
+
+
+#Zur Kontrolle schaue ich mir die ersten Matrikelnummern und Pseudonyme an 
+data_gesamt%>%
+  dplyr::select(v_175, pseudonym) %>%
+  head()
+
+#sind alle Pseudonyme eindeutig?
+length(unique(data_gesamt$pseudonym)) == nrow(data_gesamt) 
+
+
+
+#separates Speichern der Tabelle 
+library(writexl)
+writexl::write_xlsx(pseudonym_tabelle,"C:/Festplatte/Unikram/Bachelorarbeit/Pseudonyme.xlsx")
+rm(pseudonym_tabelle)
+
+
+
+#Matrikelnummer entfernen
+data_gesamt <- data_gesamt %>%
+  dplyr::select(-v_175)
+```
+
+
+
+
+
+**9. Weitere Aufbereitung des Datensatzes**
+
+*9.1 Personen rauswerfen*
+```{r}
+#Rauswerfen von Leuten, die zu kurze Zeit auf der Befragung verbracht haben
+mean(data_gesamt$duration)
+ 1068.443/60
+data_gesamt <- dplyr::filter(data_gesamt,duration > mean(duration, na.rm = TRUE) - 2 * sd(duration, na.rm = TRUE))
+
+
+#ausschließen, wer den Fragebogen nicht beendet hat 
+table(data_gesamt$v_368, useNA = "ifany") 
+#ich schaue mir an, wer die Fragen zu KI nicht beantwortet hat (v_368), weil das eines der letzten Items ist
+data_gesamt %>%
+  dplyr::filter(v_368 == 0)
+# xy hat diese Frage nicht beantwortet, aber dafür die Abschlussfragen zum BaPsy => ist also bis zum Ende gekommen
+```
+
+
+*9.2 Variablen umbenennen* 
+```{r}
+data_gesamt <- data_gesamt %>%
+  dplyr::rename(semester = v_176,gpa = NOTE_DEZ,note_pos = NOTE_POS,geb_dat = GEB_DAT,cp = CP,geschlecht = GESCHLECHT,sem_start = SEMESTER,zulass = ZULASS,pseudo = pseudonym, abinote = ABINOTE, pr_bapsy = `PR-BAPSY`)
+```
+
+
+*9.3 Nicht benötigte Variablen entfernen* 
+```{r}
+#Variablen, die ich nicht nutze
+data_gesamt <- data_gesamt %>%
+  dplyr::select(-v_123, -v_124, -v_125, -v_126, -v_127, -v_128, -v_129, -v_130, -v_131, -v_132, -v_157, -v_138, -v_139, -v_140, -v_141, -v_142, -v_143, -v_144, -v_145, -v_146, -v_147, -v_148, -v_149, -v_150, -v_151, -v_152, -v_152, -v_154, -v_155, -v_156)
+#technische Variablen entfernen
+data_gesamt <- data_gesamt%>%
+  dplyr::select(-external_lfdn, -lfdn,tester, -quality, -device_type, -participant_browser, -participant_browser_version, -participant_os, -participant_device, -participant_brand, -participant_model, -participant_isbot, -participant_continent, -participant_country, -participant_region, -participant_city, -participant_latitude, -participant_longitude, -quota, -quota_assignment, -quota_rejected_id, -hflip, -vflip, -output_mode, -javascript, -flash, -date_of_first_mail, -cleaned, -ats, -page_history, -session_id, -rts7665613, -rts7665614, -rts7665615, -rts7665616, -rts7665617, -rts7665618, -rts7665619, -rts7665620, -rts7665621, -rts7665622)
+```
+
+
+*9.4 Fehlende Werte überprüfen und ggf. ersetzen*
+```{r}
+#Überblick über die fehlenden Werte
+colSums(is.na(data_gesamt))
+#Variablen mit fehlenden Werten genauer anschauen 
+data_gesamt %>%
+  dplyr::summarise(dplyr::across(dplyr::everything(),~ sum(is.na(.)))) %>%
+  tidyr::pivot_longer(cols = dplyr::everything(),names_to = "Variable", values_to = "Fehlende_Werte") %>%
+  dplyr::filter(Fehlende_Werte > 0) %>%
+  dplyr::arrange(dplyr::desc(Fehlende_Werte))
+
+#viele strukturelle oder technische Variablen, die nicht ersetzt werden müssen
+#aber fehlende relevante Werte in: pr_bapsy, abinote, geschlecht, note_pos, geb_dat, cp	
+#Die Personen anschauen, die angegeben haben nicht am Bapsy teilgenommen zu haben, aber trotzdem keine fehlenden Werte bei pr_bapsy haben
+data_gesamt %>%
+  dplyr::filter(v_211 == 2,!is.na(pr_bapsy)) %>%
+  dplyr::select(pseudo,v_211,pr_bapsy)
+#bei ein paar Personen steht 0, es ist davon auszugehen, dass 0 als n.a. behandelt werden sollte 
+data_gesamt <- data_gesamt %>%
+  mutate(pr_bapsy = dplyr::na_if(pr_bapsy, 0))
+#8886327 hat einen prozentrang von 8 aber gesagt, sie hat nicht am baPsy teilgenommen, sie hat außerdem fehlende Werte bei cp, note_dez und note_pos
+#diese person schaue ich mir genauer an
+data_gesamt %>%
+  dplyr::filter(pseudo == "8886327")
+#hat bei Daten aus Excel-Tabelle nur angaben zur abinote, anscheinend pr_bapsy; aber keine angaben zu gpa, geschlecht, zulass, note_pos. geb_dat, cp
+#entfernen (s.u.)
+
+#gegenrichtung prüfen
+data_gesamt%>%
+  dplyr::filter( v_211 == 1,is.na(pr_bapsy)) %>%
+  dplyr::select(pseudo,v_211,pr_bapsy) 
+#7150266, 3680391 => fehlende Werte bei Prozentrang; anschauen was sie angegeben haben bei eigener Angabe zu Prozentrang (v_238)
+#dazu einfach die Variablen mitaufnehmen
+data_gesamt %>%
+  dplyr::filter(v_211 == 1, is.na(pr_bapsy)) %>%
+  dplyr::select(pseudo, v_211, pr_bapsy, v_238)
+cor.test(data_gesamt$v_238, data_gesamt$pr_bapsy)
+#Korrelation sehr hoch r = .99
+#Bei den beiden Personen die Variable pr_bapsy mit Angabe aus v_238 ausfüllen
+data_gesamt <- data_gesamt %>%
+  dplyr::mutate(pr_bapsy = dplyr::if_else(pseudo %in% c("7150266", "3680391"),v_238,pr_bapsy))
+#wenn das Pseudonym eines der genannten ist, dann Wert aus v_238 einsetzen, wenn es ein anderes Pseudonym ist, einfach pr_bapsy stehen lassen
+
+
+
+#noch einmal einzeln betrachten, um welche Personen es sich handelt, bei der die Angaben zu gpa, abinote, geschlecht, note_pos, geb_dat und cp fehlen
+#gpa
+#Der Wert 0 ist hjer nicht gültig und muss als fehlener Wert behandelt werden, deshalb umwandeln
+table(data_gesamt$gpa, useNA = "ifany") #zeigt, dass es den Wert 0 gibt 
+data_gesamt <- data_gesamt %>%
+  dplyr::mutate(gpa = dplyr::na_if(gpa, 0)) #wandelt 0 in NA um
+data_gesamt %>%
+  dplyr::filter(is.na(gpa)) %>%
+  dplyr::select(pseudo, gpa)
+#8886327 hat fehlenden wert bei gpa 
+
+#abinote 
+table(data_gesamt$abinote, useNA = "ifany")#zeigt mir, dass der Wert 0 korrekterweise nicht vorkommt
+data_gesamt %>%
+  dplyr::filter(is.na(abinote)) %>%
+  dplyr::select(pseudo, abinote)
+#Personen anschauen bei denen die Abinote fehlt
+data_gesamt %>%
+  dplyr::filter(is.na(abinote))
+data_gesamt %>%
+  dplyr::filter(is.na(abinote)) %>%
+  dplyr::select(pseudo, abinote, gpa, pr_bapsy, schluessel, sem_start)
+#haben normal Fragebogen ausgefüllt, aber tlw. nicht am BaPSy teilgenommen
+
+#note_pos
+table(data_gesamt$note_pos, useNA = "ifany") 
+data_gesamt %>%
+  dplyr::filter(is.na(note_pos)) %>%
+  dplyr::select(pseudo, note_pos)
+
+#cp
+table(data_gesamt$cp, useNA = "ifany") 
+data_gesamt %>%
+  dplyr::filter(is.na(cp)) %>%
+  dplyr::select(pseudo, cp)
+
+#Person mit dem Code 8886327 hat angegeben nicht am BaPsy teilgenommen zu haben, es liegen aber Daten für den Prozentrang vor. Außerdem viele fehlende Werte. Diese Person wird ausgeschlossen. 
+data_gesamt <- data_gesamt %>%
+  dplyr::filter(pseudo != 8886327)
+#Kontrolle 
+data_gesamt%>%
+  dplyr::filter(pseudo == 8886327)
+
+#Kontrolle, dass keine relevanten fehlenden Werte mehr vorkommen
+data_gesamt %>%
+  dplyr::summarise(dplyr::across(dplyr::everything(),~ sum(is.na(.)))) %>%
+  tidyr::pivot_longer(cols = dplyr::everything(),names_to = "Variable", values_to = "Fehlende_Werte") %>%
+  dplyr::filter(Fehlende_Werte > 0) %>%
+  dplyr::arrange(dplyr::desc(Fehlende_Werte))
+
+#Zusammenfassung: von 10 Leuten fehlt der Prozentrang und von 6 Leuten fehlt die Abiturnote
+```
+
+
+*9.5 Skalen erstellen* 
+```{r}
+#Studienzufriedenheit 
+#Umwandlung in numerische Variable
+data_gesamt <- data_gesamt %>%
+  dplyr::mutate(dplyr::across(c(v_90, v_91, v_92, v_93, v_94, v_95, v_96, v_97, v_98), as.numeric))
+#umpolen: v_93, v_94, v_95, v_96, v_97, v_98
+data_gesamt$v_93.r <- dplyr::recode((data_gesamt$v_93), "1"=100, "10"=90, "20"=80, "30"=70, "40"=60,"50"=50, "60"=40, "70"=30, "80"=20, "90" = 10,"100"= 0)
+data_gesamt$v_94.r <- dplyr::recode((data_gesamt$v_94), "1"=100, "10"=90, "20"=80, "30"=70, "40"=60,"50"=50, "60"=40, "70"=30, "80"=20, "90" = 10,"100"= 0)
+data_gesamt$v_95.r <- dplyr::recode((data_gesamt$v_95), "1"=100, "10"=90, "20"=80, "30"=70, "40"=60,"50"=50, "60"=40, "70"=30, "80"=20, "90" = 10,"100"= 0)
+data_gesamt$v_96.r <- dplyr::recode((data_gesamt$v_96), "1"=100, "10"=90, "20"=80, "30"=70, "40"=60,"50"=50, "60"=40, "70"=30, "80"=20, "90" = 10,"100"= 0)
+data_gesamt$v_97.r <- dplyr::recode((data_gesamt$v_97), "1"=100, "10"=90, "20"=80, "30"=70, "40"=60,"50"=50, "60"=40, "70"=30, "80"=20, "90" = 10,"100"= 0)
+data_gesamt$v_98.r <- dplyr::recode((data_gesamt$v_98), "1"=100, "10"=90, "20"=80, "30"=70, "40"=60,"50"=50, "60"=40, "70"=30, "80"=20, "90" = 10,"100"= 0)
+
+#Fehlende Werte durch den Item-Mittelwert ersetzen 
+data_gesamt <- data_gesamt %>%
+  dplyr::mutate(
+    dplyr::across(c(v_90, v_91, v_92, v_93.r, v_94.r, v_95.r, v_96.r, v_97.r, v_98.r),
+      ~ ifelse(is.na(.), mean(., na.rm = TRUE), .)))
+
+#Skalenmittelwert für FBSZK berechnen und als neue Variable hinzufügen
+data_gesamt <- data_gesamt %>%
+  rowwise() %>%
+  mutate(fbszk = mean(c(v_90, v_91, v_92, v_93.r, v_94.r, v_95.r,v_96.r, v_97.r, v_98.r))) %>%
+      ungroup()
+
+#Datensatz mit den neun Items der FBSZK erstellen
+fbszk <- data_gesamt %>%
+  dplyr::select(v_90, v_91, v_92, v_93.r, v_94.r, v_95.r, v_96.r, v_97.r, v_98.r)
+
+
+
+#Perceived stress scale 
+#umwandlung in numerische Variablen
+data_gesamt <- data_gesamt %>%
+  dplyr::mutate(dplyr::across(c(v_75, v_76, v_77, v_78, v_79, v_80, v_81, v_82, v_83, v_84), as.numeric))
+#umpolen: v_78, v_79, v_81, v_82, 
+data_gesamt$v_78.r <- dplyr::recode((data_gesamt$v_78), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_79.r <- dplyr::recode((data_gesamt$v_79), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_81.r <- dplyr::recode((data_gesamt$v_81), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_82.r <- dplyr::recode((data_gesamt$v_82), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+
+#Fehlende Werte durch den Item-Mittelwert ersetzen
+data_gesamt <- data_gesamt %>%
+  dplyr::mutate(
+    dplyr::across(c(v_75, v_76, v_77, v_78.r, v_79.r, v_80, v_81.r, v_82.r, v_83,v_84),
+      ~ ifelse(is.na(.), mean(., na.rm = TRUE), .)))
+#Skalenmittelwert für PSS berechnen und als neue Variable hinzufügen
+data_gesamt <- data_gesamt %>%
+  rowwise() %>%
+  mutate(
+    pss = mean(c(v_75, v_76, v_77, v_78.r, v_79.r, v_80, v_81.r, v_82.r, v_83,v_84))) %>%
+      ungroup()
+#Datensatz mit den Items der PSS erstellen
+pss <- data_gesamt %>%
+  dplyr::select(v_75, v_76, v_77, v_78.r, v_79.r, v_80, v_81.r, v_82.r, v_83,v_84)
+
+
+
+#Grit-Skala erstellen
+#umwandlung in numerische Variablen
+data_gesamt <- data_gesamt %>%
+  dplyr::mutate(dplyr::across(c(v_109, v_110, v_111, v_112, v_113, v_114, v_115, v_116, v_117), as.numeric))
+#umpolen: v_110, v_113, v_116, v_117
+data_gesamt$v_110.r <- dplyr::recode((data_gesamt$v_110),"1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_113.r <- dplyr::recode((data_gesamt$v_113), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_116.r <- dplyr::recode((data_gesamt$v_116), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_117.r <- dplyr::recode((data_gesamt$v_117), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+class(data_gesamt$v_113.r)
+
+#Fehlende Werte durch den Item-Mittelwert ersetzen
+data_gesamt<- data_gesamt %>%
+  dplyr::mutate(
+    dplyr::across(c(v_109, v_110.r, v_111, v_112, v_113.r, v_114, v_115, v_116.r, v_117.r),
+      ~ ifelse(is.na(.), mean(., na.rm = TRUE), .)))
+
+#Skalenmittelwert für Grit berechnen und als neue Variable hinzufügen
+data_gesamt <- data_gesamt %>%
+  rowwise() %>%
+  dplyr::mutate(
+    grit = mean(c(v_109, v_110.r, v_111, v_112, v_113.r, v_114, v_115, v_116.r, v_117.r))) %>%
+      ungroup()
+
+#Datensatz mit den Grit-Items erstellen
+grit <- data_gesamt %>%
+  dplyr::select(v_109, v_110.r, v_111, v_112, v_113.r, v_114, v_115, v_116.r, v_117.r)
+
+
+
+#Neurotizismus-Skala erstellen
+#umwandlung in numerische Variablen
+data_gesamt <- data_gesamt %>%
+  dplyr::mutate(dplyr::across(c(v_163, v_164, v_165, v_166, v_167, v_168, v_169, v_170, v_171, v_172, v_173, v_174), as.numeric))
+
+#umpolen: v_163, v_164, v_165, v_167, v_168, v_171, v_172
+data_gesamt$v_163.r <- dplyr::recode((data_gesamt$v_163),"1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_164.r <- dplyr::recode((data_gesamt$v_164), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_165.r <- dplyr::recode((data_gesamt$v_165), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_167.r <- dplyr::recode((data_gesamt$v_167), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_168.r <- dplyr::recode((data_gesamt$v_168), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_171.r <- dplyr::recode((data_gesamt$v_171), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+data_gesamt$v_172.r <- dplyr::recode((data_gesamt$v_172), "1"=5, "2"=4, "3"=3, "4"=2, "5"=1)
+
+#Fehlende Werte durch den Item-Mittelwert ersetzen
+data_gesamt <- data_gesamt %>%
+  dplyr::mutate(
+    dplyr::across(c(v_163.r, v_164.r, v_165.r, v_166, v_167.r, v_168.r, v_169, v_170, v_171.r, v_172.r, v_173, v_174),
+      ~ ifelse(is.na(.), mean(., na.rm = TRUE), .)))
+
+#Skalenmittelwert für NE berechnen und als neue Variable hinzufügen
+data_gesamt<- data_gesamt%>%
+  rowwise() %>%
+  dplyr::mutate(
+    ne = mean(c(v_163.r, v_164.r, v_165.r, v_166, v_167.r, v_168.r, v_169, v_170, v_171.r, v_172.r,v_173, v_174))) %>%
+      ungroup()
+
+#Datensatz mit den NE-Items erstellen
+ne <- data_gesamt %>%
+  dplyr::select(v_163.r, v_164.r, v_165.r, v_166, v_167.r, v_168.r, v_169, v_170, v_171.r, v_172.r,v_173, v_174)
+```
+
+
+*9.6 Reliabilitäten berechnen*
+```{r}
+psych::alpha(fbszk)
+psych::alpha(pss)
+psych::alpha(grit)
+psych::alpha(ne)
+```
+
+
+
+
+
+**10. Deskriptive Statistiken** 
+
+*10.1 Geschlecht, Dauer*
+```{r}
+#Geschlecht
+table(data_gesamt$geschlecht)
+#Antil (%) berechnen
+79/92
+12/92
+1/92
+
+
+#Mittlere Dauer 
+mean(data_gesamt$duration)
+#Umrechnung in Minuten
+1068.244/60
+```
+
+
+*10.2 Ausreißer- und Extremwerte identifzieren*
+```{r}
+#Boxplots anzeigen lassen und konkrete Werte, die nach der 1.5 IQR Regel als potenzielle Ausreißer gelten
+
+#Abinote
+boxplot(data_gesamt$abinote)
+boxplot.stats(data_gesamt$abinote)$out
+
+#BaPsy
+boxplot(data_gesamt$pr_bapsy)
+boxplot.stats(data_gesamt$pr_bapsy)$out
+
+#gpa 
+boxplot(data_gesamt$gpa)
+boxplot.stats(data_gesamt$gpa)$out
+
+#Studienzufriedenheit 
+boxplot(data_gesamt$fbszk)
+boxplot.stats(data_gesamt$fbszk)$out
+
+#welche Person hat nur 7.7 angegeben?
+data_gesamt %>%
+  dplyr::filter(fbszk %in% boxplot.stats(data_gesamt$fbszk)$out) %>%
+  dplyr::select(pseudo, v_90, v_91, v_92, v_93.r, v_94.r, v_95.r,v_96.r, v_97.r, v_98.r)
+data_gesamt %>%
+  dplyr::filter(fbszk %in% boxplot.stats(data_gesamt$fbszk)$out) %>%
+  dplyr::select(v_90, v_91, v_92, v_93, v_94, v_95, v_96, v_97, v_98)
+#da die Person 7244499 bei den Items, die rekodiert werden müssen nicht einfach auch 0 angeklickt hat, gehe ich mal davon aus, dass sie einfach höchst unzufrieden mit dem Studium ist 
+mean(data_gesamt$duration)
+data_gesamt %>%
+  dplyr::filter(fbszk %in% boxplot.stats(data_gesamt$fbszk)$out) %>%
+  dplyr::select(pseudo, duration)
+696/60 
+#11.6
+#person hat auch keine sehr ungewöhnliche zeit 
+
+#Stress
+boxplot(data_gesamt$pss)
+boxplot.stats(data_gesamt$pss)$out
+
+#Grit
+boxplot(data_gesamt$grit)
+boxplot.stats(data_gesamt$grit)$out
+
+#Neurotizismus 
+boxplot(data_gesamt$ne)
+boxplot.stats(data_gesamt$ne)$out
+```
+
+
+*10.3 Zentrale Variablen und ihre Verteilung anschauen*
+```{r}
+#abinote
+psych::describe(data_gesamt$abinote)
+hist(data_gesamt$abinote)
+qqnorm(data_gesamt$abinote)
+qqline(data_gesamt$abinote) #Linie zum Abgleich 
+
+#bapsy
+psych::describe(data_gesamt$pr_bapsy) 
+hist(data_gesamt$pr_bapsy)
+qqnorm(data_gesamt$pr_bapsy)
+qqline(data_gesamt$pr_bapsy)
+
+#gpa 
+psych::describe(data_gesamt$gpa)
+hist(data_gesamt$gpa)
+qqnorm(data_gesamt$gpa)
+qqline(data_gesamt$gpa)
+
+#Studienzufriedenheit 
+psych::describe(data_gesamt$fbszk)
+hist(data_gesamt$fbszk)
+qqnorm(data_gesamt$fbszk)
+qqline(data_gesamt$fbszk)
+
+#Stresserleben 
+psych::describe(data_gesamt$pss)
+hist(data_gesamt$pss)
+qqnorm(data_gesamt$pss)
+qqline(data_gesamt$pss)
+
+#Grit
+psych::describe(data_gesamt$grit)
+hist(data_gesamt$grit)
+qqnorm(data_gesamt$grit)
+qqline(data_gesamt$grit)
+
+#Neurotizismus 
+psych::describe(data_gesamt$ne)
+hist(data_gesamt$ne)
+qqnorm(data_gesamt$ne)
+qqline(data_gesamt$ne)
+```
+
+
+*10.4 Was sind die höchsten/niedrigsten Werte bei Abinote, Prozentrang und Bachelor-Note*
+```{r}
+#5 höchste Abiturnoten
+data_gesamt %>%
+  dplyr::arrange(abinote) %>% #sortiert den Datensatz aufsteigend nach Abinote 
+  dplyr::slice_head(n = 5) %>% #wählt die ersten 5 Zeilen aus 
+  dplyr::select(pseudo, abinote)
+#5 niedrigste Abinoten
+data_gesamt %>%
+  dplyr::arrange(dplyr::desc(abinote)) %>% #desc kehrt die Reihenfolge der Sortierung um 
+  dplyr::slice_head(n = 5) %>%
+  dplyr::select(pseudo, abinote)
+
+#5 beste Prozentränge
+data_gesamt %>%
+  dplyr::arrange(dplyr::desc(pr_bapsy)) %>% 
+  dplyr::slice_head(n = 5) %>%
+  dplyr::select(pseudo, pr_bapsy)
+#5 niedrigste Prozentränge
+data_gesamt %>%
+  dplyr::arrange(pr_bapsy) %>% 
+  dplyr::slice_head(n = 5) %>% 
+  dplyr::select(pseudo, pr_bapsy)
+
+#5 höchste Gpa's
+data_gesamt %>%
+  dplyr::arrange(gpa) %>% 
+  dplyr::slice_head(n = 5) %>% 
+  dplyr::select(pseudo, gpa)
+#5 niedrigste Gpa's
+data_gesamt %>%
+  dplyr::arrange(dplyr::desc(gpa)) %>% 
+  dplyr::slice_head(n = 5) %>%
+  dplyr::select(pseudo, gpa)
+```
+
+
+*10.5 Was haben die Personen zur Vorbereitung auf den BaPsy genutzt?*
+```{r}
+table(data_gesamt$v_213) #v_213 = Trainingsmaterialien auf der Website	
+table(data_gesamt$v_214) #v_214 = Materialien kommerzieller Anbieter (z. B. MedGurus)	
+table(data_gesamt$v_215) #v_215 = Wissen aus dem Internet 	
+table(data_gesamt$v_216) #v_216 = Erfahrungsberichte von anderen	
+table(data_gesamt$v_217) #v_217 = keine Ressourcen zur Vorbereitung genutzt 
+table(data_gesamt$v_221) #v_221 = Andere
+#Anschauen, welche anderen Materialien genutzt wurden:
+data_gesamt %>%
+  dplyr::select(v_222) %>%
+  dplyr::filter(!is.na(v_222))
+#Buch von BaPsy DGPs und Materialien aus der Schulzeit 
+
+
+#waren die Teilnehmer*innen zufrieden mit dem BaPsy Ergebnis? (Skala 1-5)
+mean(data_gesamt$v_239, na.rm = TRUE)
+```
+
+
+*10.6 Mittelwerte, Standardabweichungen und Korrelationen*
+
+*10.6.1 Korrelationstabelle erstellen*
+```{r}
+#Korrelationstabelle erstellen 
+#Pearson
+library(apaTables)
+korrelationen <- data_gesamt %>%
+  dplyr::select(abinote, pr_bapsy, gpa, fbszk, ne, pss, grit) %>%
+    rename("Abiturnote" = abinote, "BaPsy-Prozentrang" = pr_bapsy, "Bachelor-Note" = gpa,"Studienzufriedenheit" = fbszk, "Neurotizismus" = ne, "Stress" = pss,"Grit" = grit)
+apaTables::apa.cor.table(korrelationen,filename = "korrelation.doc")
+#Das sind jetzt noch Pearson Korrelationen, ich benötige jedoch Spearman Korrelationen
+
+#Wie viele fehlende Werte?
+colSums(is.na(data_gesamt[, c("pr_bapsy", "abinote")]))
+
+#Spearman Korrelationen
+#In der Tabelle kann man nicht einfach die Methode ändern, deshalb Korrelationen einzeln berechnen
+#Abiturnote
+cor.test(korrelationen$Abiturnote, korrelationen$`BaPsy-Prozentrang`, method = "spearman", exact = FALSE) #exact = false für Näherungsberechnung und nicht exakte p-Werte
+cor.test(korrelationen$Abiturnote, korrelationen$`Bachelor-Note`, method = "spearman", exact = FALSE)
+cor.test(korrelationen$Abiturnote, korrelationen$Studienzufriedenheit, method = "spearman", exact = FALSE)
+cor.test(korrelationen$Abiturnote, korrelationen$Neurotizismus, method = "spearman", exact = FALSE)
+cor.test(korrelationen$Abiturnote, korrelationen$Stress, method = "spearman", exact = FALSE)
+cor.test(korrelationen$Abiturnote, korrelationen$Grit, method = "spearman", exact = FALSE)
+
+#BaPsy-Prozentrang
+cor.test(korrelationen$`BaPsy-Prozentrang`, korrelationen$`Bachelor-Note`, method = "spearman", exact = FALSE)
+cor.test(korrelationen$`BaPsy-Prozentrang`, korrelationen$Studienzufriedenheit, method = "spearman", exact = FALSE)
+cor.test(korrelationen$`BaPsy-Prozentrang`, korrelationen$Neurotizismus, method = "spearman", exact = FALSE)
+cor.test(korrelationen$`BaPsy-Prozentrang`, korrelationen$Stress, method = "spearman", exact = FALSE)
+cor.test(korrelationen$`BaPsy-Prozentrang`, korrelationen$Grit, method = "spearman", exact = FALSE)
+
+#Bachelor-Durchschnittsnote
+cor.test(korrelationen$`Bachelor-Note`, korrelationen$Studienzufriedenheit, method = "spearman", exact = FALSE)
+cor.test(korrelationen$`Bachelor-Note`, korrelationen$Neurotizismus, method = "spearman", exact = FALSE)
+cor.test(korrelationen$`Bachelor-Note`, korrelationen$Stress, method = "spearman", exact = FALSE)
+cor.test(korrelationen$`Bachelor-Note`, korrelationen$Grit, method = "spearman", exact = FALSE)
+
+#Studienzufriedenheit
+cor.test(korrelationen$Studienzufriedenheit, korrelationen$Neurotizismus, method = "spearman", exact = FALSE)
+cor.test(korrelationen$Studienzufriedenheit, korrelationen$Stress, method = "spearman", exact = FALSE)
+cor.test(korrelationen$Studienzufriedenheit, korrelationen$Grit, method = "spearman", exact = FALSE)
+
+#Neurotizismus
+cor.test(korrelationen$Neurotizismus, korrelationen$Stress, method = "spearman", exact = FALSE)
+cor.test(korrelationen$Neurotizismus, korrelationen$Grit, method = "spearman", exact = FALSE)
+
+#Stress
+cor.test(korrelationen$Stress, korrelationen$Grit, method = "spearman", exact = FALSE)
+
+
+#Konfidenzintervalle berechnen
+library(boot)
+
+#Funktion zur Berechnung der Spearman-Korrelation
+spearman_boot <- function(data, indices) {cor(data[indices, 1],data[indices, 2],method = "spearman")}
+#mit function wird eine eigene Funktion und zwar spearman_boot erstellt
+#data ist erstmal nur Platzhalter, wird später durch meinen Datensazt ersetzt
+#indices enthält die Zeilennummern der Personen, die in R für eine bestimmte Bootstrap Stichprobe zufällig ausgewählt wurde; zahlen 1 und 2 weil ich die korrelation zwischen 2 variablen berechnen will, steht also für die 1. und 2. Spalte meines Ausschnitss der Daten
+#method = spearman, damit Korrelation nach spearman berechnet wird 
+
+#für reproduzierbare Ergebnisse
+#legt einen Zufallsstartwert fest
+#es werden immer dieselben Zufallsstichproben gezogen bei erneutem Ausführen
+set.seed(123)
+
+#Anzahl der Bootstrap-Wiederholungen => 5000 Bootrstrap wiederholungen
+#Aus diesen 5.000 Korrelationswerten wird die Verteilung der mögl. Korrelationswerte bestimmt
+#5000 wegen guter Kompromiss zwischen Rechenaufwand und Genauigkeit 
+B <- 5000
+
+#1. Abiturnote und BaPsy-Prozentrang
+daten <- na.omit(korrelationen[, c("Abiturnote", "BaPsy-Prozentrang")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#Was macht der Code?
+#durch na.omit werden alle Personen, bei denen mindestens ein Wert bei einer der beiden Variablen fehlt, entfernt
+#ergebnis wird im namen daten gespeichert
+#in der 2. Zeile wird das eigentliche Bootrstrapping durchgeführt; Funktion boot() führt das Bootrstrapping durch; bei statistic = spearman_boot gebe ich an, welche Berechnung durchgeführt werden soll, hier: die, die ich vorher erstellt habe; bei R = B gebe ich an wie häufig das Bootstrap Verfahren durchgeführt werden soll und da ich B vorher definiert habe,  gebe ich B an
+#3.Zeile: Damit lasse ich mir das Konfidenzintervall bestimmen; boot.ci berechnet das Konfidenzintervall auf Basis der Ergebnisse des Bootrstrappings; type = perc für Perzentil => ich verwende das Perzentil-Konfidentintervall
+#Perzentil CI: R sortiert die 5.000 Bootstrap-Korrelationen der Größe nach, danach werden das 2.5%- und das 97.5%-Perzentil bestimmt => bilden die Unter- und Obergrenze des CIs
+
+#2. Abiturnote und Bachelor-Note
+daten <- na.omit(korrelationen[, c("Abiturnote", "Bachelor-Note")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#3. Abiturnote und Studienzufriedenheit
+daten <- na.omit(korrelationen[, c("Abiturnote", "Studienzufriedenheit")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#4. Abiturnote und Neurotizismus
+daten <- na.omit(korrelationen[, c("Abiturnote", "Neurotizismus")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#5. Abiturnote und Stress
+daten <- na.omit(korrelationen[, c("Abiturnote", "Stress")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#6. Abiturnote und Grit
+daten <- na.omit(korrelationen[, c("Abiturnote", "Grit")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#7. BaPsy-Prozentrang und Bachelor-Note
+daten <- na.omit(korrelationen[, c("BaPsy-Prozentrang", "Bachelor-Note")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#8. BaPsy-Prozentrang und Studienzufriedenheit
+daten <- na.omit(korrelationen[, c("BaPsy-Prozentrang", "Studienzufriedenheit")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#9. BaPsy-Prozentrang und Neurotizismus
+daten <- na.omit(korrelationen[, c("BaPsy-Prozentrang", "Neurotizismus")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#10. BaPsy-Prozentrang und Stress
+daten <- na.omit(korrelationen[, c("BaPsy-Prozentrang", "Stress")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#11. BaPsy-Prozentrang und Grit
+daten <- na.omit(korrelationen[, c("BaPsy-Prozentrang", "Grit")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#12. Bachelor-Note und Studienzufriedenheit
+daten <- na.omit(korrelationen[, c("Bachelor-Note", "Studienzufriedenheit")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#13. Bachelor-Note und Neurotizismus
+daten <- na.omit(korrelationen[, c("Bachelor-Note", "Neurotizismus")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#14. Bachelor-Note und Stress
+daten <- na.omit(korrelationen[, c("Bachelor-Note", "Stress")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#15. Bachelor-Note und Grit
+daten <- na.omit(korrelationen[, c("Bachelor-Note", "Grit")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#16. Studienzufriedenheit und Neurotizismus
+daten <- na.omit(korrelationen[, c("Studienzufriedenheit", "Neurotizismus")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#17. Studienzufriedenheit und Stress
+daten <- na.omit(korrelationen[, c("Studienzufriedenheit", "Stress")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#18. Studienzufriedenheit und Grit
+daten <- na.omit(korrelationen[, c("Studienzufriedenheit", "Grit")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#19. Neurotizismus und Stress
+daten <- na.omit(korrelationen[, c("Neurotizismus", "Stress")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#20. Neurotizismus und Grit
+daten <- na.omit(korrelationen[, c("Neurotizismus", "Grit")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#21. Stress und Grit
+daten <- na.omit(korrelationen[, c("Stress", "Grit")])
+ergebnis <- boot(data = daten, statistic = spearman_boot, R = B)
+boot.ci(ergebnis, type = "perc", conf = 0.95)
+
+#Ergebnis manuell in Tabelle eingetragen
+```
+
+
+*10.6.2 Weitere Korrelationen*
+```{r}
+#Wie korrelieren die CPs mit der Durchschnittsnote?
+cor.test(data_gesamt$gpa, data_gesamt$cp, use = "complete.obs")
+#Werden die Noten mit zunehmendem Semester besser? (Mittelwert und SD für die verschiedenen Senester ausgeben lassen)
+data_gesamt %>%
+  group_by(sem_start) %>%
+  summarise(M_gpa = mean(gpa, na.rm = TRUE),SD_gpa = sd(gpa, na.rm = TRUE),M_CPs = mean(cp, na.rm = TRUE),
+    SD_CPs = sd(cp, na.rm = TRUE),n = sum(!is.na(gpa))) %>%
+  ungroup()
+
+
+#Wie viele Stunden haben Sie während der Prüfungsphase für das Studium aufgewendet?
+class(data_gesamt$v_253)
+data_gesamt$v_253 <- as.numeric(data_gesamt$v_253)
+cor.test(data_gesamt$v_253, data_gesamt$gpa)
+#wie viele Stunden man sich vorbereitet hat hängt nicht signifikant mit gpa zusammen
+
+
+#Korrelationen mit KI Items 
+cor.test(data_gesamt$v_400, data_gesamt$gpa)
+cor.test(data_gesamt$v_401, data_gesamt$gpa)
+```
+
+
+*10.7 Zentrierung der Variablen*
+```{r}
+#AV (gpa) wird nicht zentriert
+data_gesamt <- data_gesamt %>%
+  dplyr::mutate(abinote.c = scale(abinote, scale = FALSE), pr_bapsy.c = scale(pr_bapsy, scale = FALSE),ne.c = scale(ne, scale = FALSE), fbszk.c = scale(fbszk, scale = FALSE),grit.c = scale(grit, scale = FALSE),pss.c = scale(pss, scale = FALSE))
+#schauen, in welchem Datentyp vorliegend
+class(data_gesamt$pr_bapsy.c)
+#umwandeln
+data_gesamt <- data_gesamt %>%
+  dplyr::mutate(dplyr::across(c(pr_bapsy.c, ne.c, fbszk.c, grit.c, pss.c, abinote.c),as.numeric)) #across = über mehrere Variablen
+
+
+#Prüfen, ob noch fehlende Werte vorhanden sind
+colSums(is.na(data_gesamt %>%
+                dplyr::select(abinote.c, pr_bapsy.c, fbszk.c, grit.c, pss.c, ne.c, gpa)))
+#nur bei BaPsy, aber das passt, und bei den Abinoten
+```
+
+
+
+
+
+**11. Inferenzstatistische Analyse**
+
+
+*11.1 Datensatz erstellen*
+```{r}
+#dafür muss ich die Personen rausfiltern, die nicht am BaPsy teilgenommen haben 
+data_ges_PR <- data_gesamt %>%
+  dplyr::filter(!is.na(pr_bapsy.c))
+```
+
+
+*11.2 Hypothese 1*
+H1: The admission test for psychology (BaPsy) shows incremental validity in predicting academic success beyond high school GPA. 
+```{r}
+#zuerst die Modelle erstellen, einmal nur mit Abinote als Prädiktor und einmal mit Abinote und Bapsy
+modell1.1 <- lm(gpa ~ abinote.c,data = data_ges_PR)
+modell1.2 <- lm(gpa ~ abinote.c + pr_bapsy.c, data = data_ges_PR)
+
+#Modell erstellen nur mit BaPsy
+modell1.3 <- lm(gpa ~ pr_bapsy.c, data = data_ges_PR)
+
+#wie viele personen sind in Modelle miteingegangen?
+nobs(modell1.1) 
+nobs(modell1.2) 
+
+#robuste Modelle erstellen
+modell1.1r <- rlm(gpa ~ abinote.c,data = data_ges_PR)
+modell1.2r <- rlm(gpa ~ abinote.c + pr_bapsy.c, data = data_ges_PR)
+```
+
+
+*11.2.1 Modellannahmen prüfen*
+```{r}
+#Linearität + Homoskedastizität überprüfen 
+plot(modell1.2, which = 1) #Argument which = 1 gibt Plot für Linearität und Homoskedastizitäts-Überprüfung aus
+#Die Linie zeigt eine leichte Krümmung in der Mitte, aber insgesamt auch eher unauffällig 
+#=> Cook's Distance anschauen 
+plot(modell1.2, which = 4) 
+plot(modell1.2, which = 5)  # Residuen vs. Leverage (wie ungewöhnlich ist ein Fall hinsichtlich seiner Prädiktorwerte; bei mir: sehr ungewöhnliche Kombination aus Abiturnote und BaPsy)
+#Drei auffällige Fälle schaue ich mir genauer an
+data_ges_PR %>%
+  dplyr::slice(c(58, 94, 111)) %>%
+  dplyr::select(pseudo, gpa, pr_bapsy, abinote, grit.c, ne.c, fbszk.c, pss.c)
+#Zwei von den Personen mit schlechtem gpa; die andere Person mit schlechtem Abischnitt, aber sehr gutem gpa 
+
+
+#Unabhängigkeit der Residuen 
+library(performance)
+check_autocorrelation(modell1.2)
+
+
+#Normalverteilung der Residuen 
+plot(modell1.2, which = 2) #Argument which = 2 ist Argument für QQ Plot der Residuen
+psych::describe(residuals(modell1.2))
+#Histogramm der Residuen
+hist(residuals(modell1.2))
+ 
+
+#Multikollinearität
+performance::check_collinearity(modell1.2)
+```
+
+
+*11.2.2 Modellparameter ausgeben lassen*
+```{r}
+parameters(modell1.1)
+summary(modell1.1)
+performance(modell1.1)
+
+parameters(modell1.2)
+summary(modell1.2)
+performance(modell1.2)
+
+#Modellvergleich
+modelsummary(list(modell1.1, modell1.2))
+
+anova_h1 <- anova(modell1.1, modell1.2) #Regressionsmodelle durch ANOVA vergleichen
+vergl <- compare_performance(modell1.1, modell1.2) #Modellgüte und Modellpassung vergleichen
+print(vergl) #Vergleich anzeigen lassen
+plot(vergl) #Graphische darstellung der Modellgüte
+
+#Für Vergleich mit robusten Modellen
+modelsummary(list(modell1.1r, modell1.2r, modell1.1, modell1.2))
+
+#standardisierte Regressionskoeffizienten berechnen
+model_parameters(modell1.2, standardize = "refit")
+```
+
+
+*11.2.3 Für den Anhang*
+```{r}
+#Tabelle erstellen für übersichtlichen Vergleich der Regressionskoeffizienten
+
+#Modelle in einer Liste zusammenfassen
+allemodelle_1 <- list("(1.1)" = modell1.1,"(1.2)" = modell1.2,"(1.1r)" = modell1.1r,"(1.2r)" = modell1.2r)
+
+#Tabelle erstellen
+tab <- modelsummary(allemodelle_1,output = "flextable",coef_map = c("(Intercept)" = "Intercept","abinote.c" = "Abiturnote","pr_bapsy.c" = "BaPsy-Prozentrang"),
+  estimate = "{estimate}",
+  statistic = "({std.error})",
+  stars = FALSE, #keine Signifikanzsterne
+  fmt = 3, #drei Nachkommastellen
+  gof_omit = ".*") #entfernt Kennwerte zur Modellgüte
+#output = "flextable" legt fest, dass die Tabelle als sogenanntes flextable-Objekt erstellt wird; wichtig, damit die Tabelle anschließend weiterbearbeitet werden kann und beispielsweise nach Word exportiert werden kann
+#coef_map = c(...) legt fest, welche Regressionskoeffizienten in der Tabelle erscheinen und wie sie bezeichnet werden sollen
+#estimate = "{estimate}" legt fest, dass die Koeffizienten in der Tabelle dargestellt werden
+#statistic = "({std.error})" legt fest, dass die Standardfehler unter den Koeffizienten angezeigt werden
+
+#Formatierung gemäß APA 
+tab <- theme_booktabs(tab) #booktabs-Stil ist ähnlich zu APA
+tab <- align(tab, align = "center", part = "all") #zentrierte Ausrichtung; betrifft alle Tabellenbereiche
+tab <- align(tab, j = 1, align = "left", part = "all") #erste Spalte wieder linksbündig 
+tab <- autofit(tab) #Passt die Spaltenbreiten automatisch an den Inhalt der Tabelle an
+
+#Exportieren als Word-Datei
+save_as_docx("Tabelle A1" = tab,path = "Tabelle_Regressionsmodelle.docx")
+```
+
+
+*11.2.4 Post hoc Power*
+```{r} 
+library(pwr)
+#u <- Anzahl der Prädiktoren
+#v <- Freiheitsgrade - 1 
+#f <-  vorab definierter kleinster relevanter effekt
+pwr.f2.test(u = 2,v = 108,f2 = 0.09,sig.level = .05)
+
+
+#Effektstärke berechnen
+#Formel in Population: phi^2 = (P^2uneingeschränktes Modell - P^2eingeschränktes Modell) / 1 - Pu^2
+R2_reduziert <- summary(modell1.1)$r.squared
+R2_voll <- summary(modell1.2)$r.squared
+delta_R2 <- R2_voll - R2_reduziert
+delta_R2
+f2 <- delta_R2 / (1 - R2_voll)
+f2
+```
+
+
+*11.2.5 Visualisierung*
+```{r}
+#Streudiagramm mit Regressionsgerade erstellen
+#Plot 1
+plot_1 <- ggplot(data_ges_PR, aes(x = abinote, y = gpa)) +
+  geom_point(color="steelblue") +  #Einzelne Datenpunkte darstellen; auf der x-Achse wird die Abiturnote, auf der y-Achse die Bachelor-Durchschnittsnote abgetragen
+  geom_smooth(method ="lm", color="darkblue") +  #Lineare Regressionsgerade hinzufügen
+  scale_x_continuous(breaks = seq(1, 4, by = 0.1)) + #Skalierung der x-Achse anpassen
+  scale_y_continuous(breaks = seq(1, 3.6, by = 0.1)) + #Skalierung der y-Achse anpassen
+  theme(panel.background = element_rect(fill = "white"),plot.background = element_rect(fill = "white"), panel.border = element_rect(color = "black", fill = NA, linewidth = 0.5),  axis.title = element_text(size = 12, family = "Calibri"),axis.text = element_text(size = 10, family = "Arial")) +
+  labs(x="Abiturnote", y="Bachelor-Durchschnittsnote")
+#mit theme () die Gesaltung des Diagramms anpassen:
+  #Hintergrund des Diagramms und der ganzen Abbildung weiß färben
+  #panel.border macht einen schwarzen Rahmen umd das Diagramm
+  #mit axis.title den Schriftgrad und die Größe festlegen
+  #mit labs die Beschriftung der Achsen festlegen
+
+#Plot 2
+plot_2 <- ggplot(data_ges_PR, aes(x = pr_bapsy, y = gpa)) +
+  geom_point(color="steelblue") +
+  geom_smooth(method ="lm", color="darkblue") +
+  scale_x_continuous(breaks = seq(0, 100, by = 5)) +
+  scale_y_continuous(breaks = seq(1, 3.6, by = 0.1)) +
+  theme(panel.background = element_rect(fill = "white"),plot.background = element_rect(fill = "white"),   panel.border = element_rect(color = "black", fill = NA, linewidth = 0.5), axis.title = element_text(size = 12, family = "Calibri"),axis.text = element_text(size = 10, family = "Arial")) +
+  labs(x="BaPsy-Prozentrang", y="Bachelor-Durchschnittsnote")
+
+
+
+#Abbildungen hier zu einer gemeinsamen zusammenzufügen
+plot_1 + plot_2
+
+#Beide Plots kombinieren
+gesamt_plot <- plot_1 + plot_2 +
+  plot_layout(ncol = 2) + #Anzahl der Spalten festlegen, Anordnung erfolgt nebeneinander
+plot_annotation(tag_levels = "A") & theme(plot.tag = element_text(size = 12, face = "bold"),plot.tag.position = c(0, 1))
+#plot_annotation = Teilabbildungen benennen 
+#"&"sorgt dafür, dass das Theme auf alle Teilabbildungen angewendet wird
+#plot.tag = Schriftgröße der Kennzeichnung festlegen
+#plot.tag.position = Position der Kennzeichnung festlegen
+
+gesamt_plot #Plot anzeigen lassen
+
+#Export als png + Abbildung breiter machen
+ggsave("Abbildung_1.png",plot = gesamt_plot,width = 35,height = 12,units = "cm",dpi = 300)
+#dpi für Auflösung
+```
+
+
+
+
+
+*11.3 Hypothese 2-5*
+
+
+*11.3.1 Modelle erstellen*
+```{r}
+#Für H2-H5
+#Damit die Anzahl an Fällen übreinstimmt, Datensatz mit kompletten Fällen erstellen; dazu erst die Variablen auswählen, die relevant sind 
+variablen_modelle <- c("gpa", "abinote", "pr_bapsy.c","grit.c", "ne.c", "fbszk.c", "pss.c")
+data_complete <- data_ges_PR[complete.cases(data_ges_PR[, variablen_modelle]),]
+
+#Modelle erstellen
+modell_allmaineffects <- lm(gpa ~ pr_bapsy.c + grit.c + ne.c + fbszk.c + pss.c,data = data_complete)
+modell_allinteractions <- modell_allinteractions <- lm(gpa ~ pr_bapsy.c*grit.c + pr_bapsy.c*ne.c + pr_bapsy.c*fbszk.c + pr_bapsy.c*pss.c, data_complete)
+modell1.3_neu <- lm(gpa ~ pr_bapsy,data = data_complete)
+
+#überprüfen, ob dieselbe personenanzahl eingeht 
+nobs(modell1.3_neu)
+nobs(modell_allmaineffects)
+nobs(modell_allinteractions)
+
+#Robustes Modell
+modell_allinteractions.r <- rlm(gpa ~ pr_bapsy.c*grit.c + pr_bapsy.c*ne.c + pr_bapsy.c*fbszk.c + pr_bapsy.c*pss.c, data_complete)
+```
+
+*11.3.2 Modellannahmen prüfen*
+```{r}
+#Homoskedastizität und Linearität anhand Residuals-vs-Fitted-Plot
+#Speichern als jpg. Datei 
+jpeg("Residuals_vs_Fitted.jpg",width = 2000, height = 1500, res = 300)
+plot(modell_allinteractions, which = 1,col = "orange", pch = 19)
+dev.off()
+
+#Mögliche Verletzung der Linearität? Zusätzliche Prüfung 
+#folgende Funktion erstellt einen Streudiagramm-Plot; zentrierte Variable auf der x-Achse, Residuen des Regressionsmodells auf der y-Achse 
+plot(data_complete$pr_bapsy.c, residuals(modell_allinteractions),
+     xlab = "BaPsy-Prozentrang", ylab = "Residuen")
+plot(data_complete$grit.c, residuals(modell_allinteractions),
+     xlab = "Grit", ylab = "Residuen")
+plot(data_complete$ne.c, residuals(modell_allinteractions),
+     xlab = "Neurotizismus", ylab = "Residuen")
+plot(data_complete$fbszk.c, residuals(modell_allinteractions),
+     xlab = "FBSZK", ylab = "Residuen")
+plot(data_complete$pss.c, residuals(modell_allinteractions),
+     xlab = "FBSZK", ylab = "Residuen")
+
+hist(data_complete$fbszk.c,main = "Verteilung der Studienzufriedenheit",xlab = "FBSZK (mittelwertzentriert)")
+
+#Test auf möglichen quadratischen Zusammenhang 
+library(lmtest)
+resettest(modell_allinteractions, power = 2:3)
+#mit resettest () führt man einenRegression Specification Error Test durch, der schaut, ob das Modell mglw. falsch spezifiert ist, weil z. B. ein nichtlinearere Zusammenhang besteht
+
+#Modell mit quadratischen Termen erstellen
+modell_quadratisch <- update(modell_allinteractions,. ~ . +I(pr_bapsy.c^2) +I(grit.c^2) +I(ne.c^2) +I(fbszk.c^2) +I(pss.c^2))
+
+#Zweites Modell nur mit quadratischem Term für die Studienzufriedenheit
+modell_quadratisch_2 <- update(modell_allinteractions,. ~ . +I(fbszk.c^2))
+
+#Parameter anschauen
+compare_performance(list(modell_allinteractions, modell_quadratisch, modell_quadratisch_2))
+summary(modell_quadratisch_2)
+summary(modell_quadratisch)
+
+#Zusammenhang zwischen fbszk und Studienerfolg grafisch untersuchen 
+ggplot(data_complete, aes(x = fbszk.c, y = gpa)) +
+  geom_point() +
+  geom_smooth(method = "loess", se = TRUE) + #method = "loess": Verwendet Glättungsmethode, die auch gekrümmte Zusammenhänge abbilden kann; se = TRUE für Anzeigen des CIs
+  labs(x = "FBSZK (mittelwertzentriert)",y = "Bachelor-Note",title = "Zusammenhang zwischen FBSZK und Bachelor-Note") +
+  theme_minimal() #schlichtes Design des Diagramms
+
+#person mit 7.7 nehme ich raus
+#person mit dem niedrigsten Wert herausfiltern
+data_complete_fbszk <- data_complete %>%
+  filter(fbszk.c != min(fbszk.c, na.rm = TRUE))
+
+#Plot erstellen ohne diese Person
+ggplot(data_complete_fbszk, aes(x = fbszk.c, y = gpa)) +
+  geom_point() +
+  geom_smooth(method = "loess", se = TRUE) +
+  labs(
+    x = "FBSZK (mittelwertzentriert)",
+    y = "Bachelor-Note",
+    title = "Zusammenhang zwischen FBSZK und Bachelor-Note"
+  ) +
+  theme_minimal()
+
+
+
+#Unabhängigkeit der Residuen 
+check_autocorrelation(modell_allinteractions)
+
+#Normalverteilung der Residuen anhand des QQ-Residuenplots 
+plot(modell_allinteractions, which = 2, col = "orange",pch = 19)
+psych:: describe(residuals(modell_allinteractions))
+#pch ist die Form der Punkte, 19 bedeutet ausgefüllte Kreise
+
+#Multikollinearität
+performance::check_collinearity(modell_allinteractions)
+```
+
+
+*11.3.3 Ergebnisse der Regressionsanalysen*
+```{r}
+parameters(modell_allinteractions)
+performance(modell_allinteractions)
+summary(modell_allinteractions)
+
+#Vergleich der Modelle 
+anova(modell_allmaineffects, modell_allinteractions)
+vergl_6 <- compare_performance(modell_allmaineffects, modell_allinteractions)
+print(vergl_6)
+plot(vergl_6)
+
+#Konfidenzintervalle genauer ausgeben lassen 
+confint(modell_allinteractions, "pr_bapsy.c:fbszk.c")
+
+#Vergleich mit robustem Modell
+modelsummary(list(modell_allinteractions, modell_allinteractions.r))
+
+#Vergleich mit Modell mit quadratischem Term 
+compare_performance(modell_allinteractions, modell_quadratisch, modell_quadratisch_2)
+```
+
+
+*11.3.4 Tabelle mit Vergleich der robusten Parameter*
+```{r}
+#Modelle zusammenfassen
+allemodelle_2 <- list(
+  "Modell mit Interaktionen" = modell_allinteractions, "Robustes Modell m.I." = modell_allinteractions.r)
+
+#Tabelle erstellen
+tab <- modelsummary(
+  allemodelle_2,
+  output = "flextable",
+  estimate = "{estimate}",
+  statistic = "({std.error})",
+  stars = FALSE,
+  fmt = 3,
+  gof_omit = ".*")
+
+# APA-orientierte Formatierung
+tab <- theme_booktabs(tab)
+tab <- align(tab, align = "center", part = "all")
+tab <- align(tab, j = 1, align = "left", part = "all")
+tab <- bold(tab, part = "header")
+tab <- autofit(tab)
+
+# Export als Word-Datei
+save_as_docx("Tabelle A2" = tab,path = "Tabelle_Regressionsmodelle_2.docx")
+```
+
+
+*11.3.5 Post-hoc Power*
+```{r}
+#für die Haupteffekte 
+summary(modell_allmaineffects)
+pwr.f2.test(u = 5 ,v = 105,f2 =  0.02,sig.level = .05)
+
+#Effektstärke
+R2_modell_allmaineffects <- summary(modell_allmaineffects)$r.squared
+R2_modell_allmaineffects
+R2_modell1.3_neu <- summary(modell1.3_neu)$r.squared
+R2_modell1.3_neu
+
+#vergleich Modell mit allen Haupteffekten (außer abinote) vs. nur-Bapsy-Modell
+delta_R2_2 <- R2_modell_allmaineffects - R2_modell1.3_neu
+delta_R2_2 
+
+f2_2 <- delta_R2_2 / (1 - R2_modell_allmaineffects)
+f2_2
+
+
+
+#für die Interaktionen
+summary(modell_allinteractions)
+pwr.f2.test(u = 9,v = 101,f2 =  0.005,sig.level = .05)
+
+#Effektstärke berechnen
+R2_interaktionen <- summary(modell_allinteractions)$r.squared
+R2_interaktionen #22.3
+
+delta_R2_3 <- R2_interaktionen - R2_modell_allmaineffects
+delta_R2_3 
+
+f2_3 <- delta_R2_3 / (1 - R2_interaktionen)
+f2_3
+```
+
+
+*11.3.6 Visualisierung*
+```{r}
+#Moderation durch Grit 
+#Interaktionsplot erstellen, der die Interaktion veranschaulicht 
+interactions::interact_plot(modell_allinteractions, pred = pr_bapsy.c, modx = grit.c, plot.points = TRUE)
+#Erklärung des Codes
+  #pred ist der Prädiktor auf der x-Achse 
+  #modx ist die Moderatorvariable
+  #plot.points = TRUE => es werden die beobachteten Datenpunkte dargestellt
+#Es werden dann drei Linien dargestellt, für unterschiedliche Ausprägungen des Moderators (M, +/- 1 SD)
+
+#Johnson-Neyman Plot
+interactions::sim_slopes(modell_allinteractions, pred = pr_bapsy.c, modx = grit.c, jnplot = TRUE)
+#Funktion untersucht simple slopes; zeigt Steigungen bei bestimmten Moderatorausprägungen
+#jnplot = TRUE sorgt dafür, dass zusätzlich ein Johnson-Neyman Plot erstellt wird; dieser zeigt, bei welchen Moderatorwerten der Zshg. signifikant ist
+#interpretation: Wenn Grit innerhalb von [-0.30, 0.55] liegt, ist der Prozentrang ein signfikanter Prädiktor für die Bachelor-Durchschnittsnote
+
+
+#Moderation durch Neurotizismus 
+interactions::interact_plot(modell_allinteractions, pred = pr_bapsy.c, modx = ne.c, plot.points = TRUE)
+interactions::sim_slopes(modell_allinteractions, pred = pr_bapsy.c, modx = ne.c, jnplot = TRUE)
+
+
+#Moderation durch Studienzufriedenheit 
+interactions::interact_plot(modell_allinteractions, pred = pr_bapsy.c, modx = fbszk.c, plot.points = TRUE)
+interactions::sim_slopes(modell_allinteractions, pred = pr_bapsy.c, modx = fbszk.c, jnplot = TRUE)
+
+
+#Moderation durch Stress
+interactions::interact_plot(modell_allinteractions, pred = pr_bapsy.c, modx = pss.c, plot.points = TRUE)
+interactions::sim_slopes(modell_allinteractions, pred = pr_bapsy.c, modx = pss.c, jnplot = TRUE)
+```
+
+
+
+
+
+**12. Explorative Analysen**
+
+
+*12.1 Welches Modell zeigt den besten Fit?*
+```{r}
+modell_voll<- lm(gpa ~ pr_bapsy.c*grit.c + pr_bapsy.c*ne.c + pr_bapsy.c*fbszk.c + pr_bapsy.c*pss.c + abinote, data_complete)
+
+#Rückwärtsselektion durchführen => vollständiges Regressionsmodell schrittweise vereinfachen
+modell_step <- step(modell_voll,direction = "backward",trace = TRUE)
+#mit Trace = True werden die Selektionsschritte in der Konsole angezeigt
+
+summary(modell_step)
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
